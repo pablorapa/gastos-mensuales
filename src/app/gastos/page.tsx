@@ -7,6 +7,9 @@ import Link from 'next/link';
 import { GastoSimple, Persona } from '@/types';
 import { Loading } from '@/components/ui/Loading';
 import { Button } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { Toast } from '@/components/ui/Toast';
+import { FormularioGastoSimple } from '@/components/gastos/FormularioGastoSimple';
 import { formatCurrency, formatDate } from '@/lib/utils';
 
 /**
@@ -18,6 +21,8 @@ export default function GastosPage() {
   const [gastos, setGastos] = useState<GastoSimple[]>([]);
   const [personaSeleccionada, setPersonaSeleccionada] = useState<Persona>('Pablo');
   const [isLoading, setIsLoading] = useState(true);
+  const [gastoEditando, setGastoEditando] = useState<GastoSimple | null>(null);
+  const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
 
   useEffect(() => {
     if (status === 'unauthenticated') {
@@ -58,6 +63,29 @@ export default function GastosPage() {
   // Filtrar gastos por persona seleccionada
   const gastosFiltrados = gastos.filter(g => g.persona === personaSeleccionada);
 
+  if (gastoEditando) {
+    return (
+      <div className="min-h-screen bg-gray-50">
+        <div className="max-w-2xl mx-auto px-4 py-6">
+          <Button variant="outline" onClick={() => setGastoEditando(null)} className="mb-4">
+            ← Volver al listado
+          </Button>
+          <Card title="Editar gasto común">
+            <FormularioGastoSimple
+              key={gastoEditando.id}
+              gasto={gastoEditando}
+              onSuccess={() => {
+                setToast({ message: 'Gasto actualizado', type: 'success' });
+                setGastoEditando(null);
+                cargarGastos();
+              }}
+            />
+          </Card>
+        </div>
+      </div>
+    );
+  }
+
   return (
     <div className="min-h-screen bg-gray-50">
       {/* Header */}
@@ -97,6 +125,7 @@ export default function GastosPage() {
 
       {/* Contenido */}
       <div className="max-w-4xl mx-auto px-4 py-6">
+        {toast && <Toast message={toast.message} type={toast.type} onClose={() => setToast(null)} />}
         {isLoading ? (
           <Loading />
         ) : gastosFiltrados.length === 0 ? (
@@ -124,7 +153,17 @@ export default function GastosPage() {
             {gastosFiltrados.map(gasto => (
               <div
                 key={gasto.id}
-                className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 bg-white border border-gray-200 rounded-lg hover:shadow-md transition-shadow gap-3 sm:gap-4"
+                role="button"
+                tabIndex={0}
+                title="Editar gasto"
+                onClick={() => setGastoEditando(gasto)}
+                onKeyDown={e => {
+                  if (e.key === 'Enter' || e.key === ' ') {
+                    e.preventDefault();
+                    setGastoEditando(gasto);
+                  }
+                }}
+                className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 bg-white border border-gray-200 rounded-lg hover:shadow-md transition-shadow gap-3 sm:gap-4 cursor-pointer active:bg-gray-50"
               >
                 <div className="flex-1">
                   <p className="font-medium text-gray-900">{gasto.concepto}</p>

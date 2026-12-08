@@ -8,6 +8,8 @@ import { formatCurrency, formatDate } from '@/lib/utils';
 interface ListaGastosProps {
   gastosSimples: GastoSimple[];
   cuotasMensuales: CuotaMensual[];
+  /** Si se pasa, tocar un gasto común lo abre para editar */
+  onEditarGasto?: (gasto: GastoSimple) => void;
 }
 
 /**
@@ -22,7 +24,7 @@ interface ListaGastosProps {
  *   cuotasMensuales={cuotas} 
  * />
  */
-export function ListaGastos({ gastosSimples, cuotasMensuales }: ListaGastosProps) {
+export function ListaGastos({ gastosSimples, cuotasMensuales, onEditarGasto }: ListaGastosProps) {
   const hayGastos = gastosSimples.length > 0 || cuotasMensuales.length > 0;
 
   // Ordenar por createdAt descendente (más recientes primero) y limitar a los primeros 10
@@ -68,7 +70,23 @@ export function ListaGastos({ gastosSimples, cuotasMensuales }: ListaGastosProps
             {gastosSimplesMostrados.map(gasto => (
               <div
                 key={gasto.id}
-                className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-3 sm:p-4 bg-white border border-gray-200 rounded-lg hover:shadow-md transition-shadow gap-2 sm:gap-4"
+                role={onEditarGasto ? 'button' : undefined}
+                tabIndex={onEditarGasto ? 0 : undefined}
+                title={onEditarGasto ? 'Editar gasto' : undefined}
+                onClick={onEditarGasto ? () => onEditarGasto(gasto) : undefined}
+                onKeyDown={
+                  onEditarGasto
+                    ? e => {
+                        if (e.key === 'Enter' || e.key === ' ') {
+                          e.preventDefault();
+                          onEditarGasto(gasto);
+                        }
+                      }
+                    : undefined
+                }
+                className={`flex flex-col sm:flex-row sm:items-center sm:justify-between p-3 sm:p-4 bg-white border border-gray-200 rounded-lg hover:shadow-md transition-shadow gap-2 sm:gap-4 ${
+                  onEditarGasto ? 'cursor-pointer active:bg-gray-50' : ''
+                }`}
               >
                 <div className="flex-1 min-w-0">
                   <p className="font-medium text-gray-900 truncate">{gasto.concepto}</p>

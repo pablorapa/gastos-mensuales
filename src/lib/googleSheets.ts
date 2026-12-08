@@ -1,5 +1,5 @@
 import { google } from 'googleapis';
-import { GastoSimple, GastoCuotas, CuotaMensual, BalancesByType, BalanceDetalle } from '@/types';
+import { GastoSimple, GastoCuotas, CuotaMensual, BalancesByType, BalanceDetalle, GastoCuentaMensual } from '@/types';
 
 /**
  * Obtiene las credenciales del service account de Google.
@@ -88,7 +88,10 @@ export const SHEET_NAMES = {
   GASTOS_CUOTAS: 'gastos_cuotas',
   CUOTAS_MENSUALES: 'cuotas_mensuales',
   BALANCES: 'balances',
+  CUENTA_MENSUAL: 'cuenta_mensual',
 } as const;
+
+const CUENTA_MENSUAL_HEADERS = ['ID', 'Mes', 'Persona', 'Concepto', 'Monto', 'CreatedAt'];
 
 /**
  * Inicializa el spreadsheet creando las hojas necesarias si no existen
@@ -145,6 +148,7 @@ async function initializeHeaders() {
     [SHEET_NAMES.GASTOS_SIMPLES]: ['ID', 'Fecha', 'Concepto', 'Monto', 'Persona', 'CreatedAt'],
     [SHEET_NAMES.GASTOS_CUOTAS]: ['ID', 'Fecha', 'Concepto', 'MontoTotal', 'CantidadCuotas', 'MontoPorCuota', 'MesInicio', 'Reintegro', 'Persona', 'CreatedAt'],
     [SHEET_NAMES.CUOTAS_MENSUALES]: ['ID', 'GastoID', 'Concepto', 'Mes', 'NumeroCuota', 'MontoCuota', 'MontoOriginal', 'ReintegroAplicado', 'Persona', 'CreatedAt'],
+    [SHEET_NAMES.CUENTA_MENSUAL]: CUENTA_MENSUAL_HEADERS,
     [SHEET_NAMES.BALANCES]: ['Mes', 'TotalManuel', 'TotalPablo', 'Diferencia', 'Deudor', 'MontoACompensar', 'GastosSimplesManuel', 'GastosSimplesPablo', 'GastosCuotasManuel', 'GastosCuotasPablo', 'UpdatedAt'],
   };
 
@@ -489,3 +493,139 @@ export async function calcularBalanceByType(mes: string): Promise<BalancesByType
 }
 
 
+
+/**
+ * Devuelve el sheetId numérico de la hoja de cuenta mensual,
+ * creándola (con encabezados) si todavía no existe.
+ */
+async function asegurarHojaCuentaMensual(): Promise<number> {
+  const sheets = getGoogleSheetsClient();
+  const response = await sheets.spreadsheets.get({ spreadsheetId: SPREADSHEET_ID });
+  const existente = response.data.sheets?.find(
+    (s: any) => s.properties?.title === SHEET_NAMES.CUENTA_MENSUAL
+  );
+  if (existente?.properties?.sheetId != null) {
+    return existente.properties.sheetId;
+  }
+
+  const creada = await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: {
+      requests: [{ addSheet: { properties: { title: SHEET_NAMES.CUENTA_MENSUAL } } }],
+    },
+  });
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${SHEET_NAMES.CUENTA_MENSUAL}!A1:F1`,
+    valueInputOption: 'RAW',
+    requestBody: { values: [CUENTA_MENSUAL_HEADERS] },
+  });
+  return creada.data.replies?.[0]?.addSheet?.properties?.sheetId ?? 0;
+}
+
+/**
+ * Obtiene los gastos de la cuenta mensual de un mes
+ *
+ * @param mes - Mes en formato YYYY-MM
+ */
+export async function obtenerGastosCuentaMensual(mes: string): Promise<GastoCuentaMensual[]> {
+  await asegurarHojaCuentaMensual();
+  const sheets = getGoogleSheetsClient();
+  const response = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${SHEET_NAMES.CUENTA_MENSUAL}!A2:F`,
+  });
+
+  const rows = response.data.values || [];
+  return rows
+    .filter((row: any[]) => row[0] && row[1] === mes)
+    .map((row: any[]) => ({
+      id: row[0],
+      mes: row[1],
+      persona: row[2] as 'Manuel' | 'Pablo',
+      concepto: row[3] || '',
+      monto: parseFloat(row[4]) || 0,
+      createdAt: row[5] || '',
+    }));
+}
+
+/**
+ * Agrega un gasto a la cuenta mensual
+ *
+ * @returns ID del gasto creado
+ */
+export async function agregarGastoCuentaMensual(gasto: GastoCuentaMensual): Promise<string> {
+  await asegurarHojaCuentaMensual();
+  const sheets = getGoogleSheetsClient();
+  const id = `CU-${Date.now()}`;
+
+  await sheets.spreadsheets.values.append({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${SHEET_NAMES.CUENTA_MENSUAL}!A:F`,
+    valueInputOption: 'RAW',
+    requestBody: {
+      values: [[id, gasto.mes, gasto.persona, gasto.concepto, gasto.monto, new Date().toISOString()]],
+    },
+  });
+  return id;
+}
+
+/**
+ * Elimina un gasto de la cuenta mensual por ID
+ *
+ * @returns true si se encontró y eliminó
+ */
+export async function eliminarGastoCuentaMensual(id: string): Promise<boolean> {
+  const sheetId = await asegurarHojaCuentaMensual();
+  const sheets = getGoogleSheetsClient();
+  const response = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${SHEET_NAMES.CUENTA_MENSUAL}!A:A`,
+  });
+
+  const filas = response.data.values || [];
+  const indice = filas.findIndex((row: any[]) => row[0] === id);
+  if (indice <= 0) return false; // 0 = encabezado, -1 = no existe
+
+  await sheets.spreadsheets.batchUpdate({
+    spreadsheetId: SPREADSHEET_ID,
+    requestBody: {
+      requests: [{
+        deleteDimension: {
+          range: { sheetId, dimension: 'ROWS', startIndex: indice, endIndex: indice + 1 },
+        },
+      }],
+    },
+  });
+  return true;
+}
+
+/**
+ * Actualiza concepto, monto y persona de un gasto simple
+ *
+ * @returns true si se encontró y actualizó
+ */
+export async function actualizarGastoSimple(
+  id: string,
+  cambios: Pick<GastoSimple, 'concepto' | 'monto' | 'persona'>
+): Promise<boolean> {
+  const sheets = getGoogleSheetsClient();
+  const response = await sheets.spreadsheets.values.get({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${SHEET_NAMES.GASTOS_SIMPLES}!A:A`,
+  });
+
+  const filas = response.data.values || [];
+  const indice = filas.findIndex((row: any[]) => row[0] === id);
+  if (indice <= 0) return false; // 0 = encabezado, -1 = no existe
+
+  const fila = indice + 1; // las filas de Sheets empiezan en 1
+  // Columnas: A=ID, B=Fecha, C=Concepto, D=Monto, E=Persona, F=CreatedAt
+  await sheets.spreadsheets.values.update({
+    spreadsheetId: SPREADSHEET_ID,
+    range: `${SHEET_NAMES.GASTOS_SIMPLES}!C${fila}:E${fila}`,
+    valueInputOption: 'RAW',
+    requestBody: { values: [[cambios.concepto, cambios.monto, cambios.persona]] },
+  });
+  return true;
+}

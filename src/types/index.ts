@@ -74,3 +74,16 @@ export interface BalancesByType {
   simples: BalanceDetalle;
   cuotas: BalanceDetalle;
 }
+
+/**
+ * Gasto cargado en la cuenta mensual de cierre
+ * (alquiler, expensas y otros gastos que no se registran en la app)
+ */
+export interface GastoCuentaMensual {
+  id?: string;
+  mes: string; // YYYY-MM format
+  persona: Persona;
+  concepto: string;
+  monto: number;
+  createdAt?: string;
+}

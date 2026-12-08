@@ -1,6 +1,7 @@
 'use client';
 
-import { useSession, signOut } from 'next-auth/react';
+import { useSession } from 'next-auth/react';
+import { MenuLateral } from '@/components/layout/MenuLateral';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState, useRef } from 'react';
 import { Loading } from '@/components/ui/Loading';
@@ -32,7 +33,8 @@ export default function DashboardPage() {
   const [gastosSimples, setGastosSimples] = useState<GastoSimple[]>([]);
   const [cuotasMensuales, setCuotasMensuales] = useState<CuotaMensual[]>([]);
   const [isLoading, setIsLoading] = useState(true);
-  const [vistaActual, setVistaActual] = useState<'dashboard' | 'gasto-simple' | 'gasto-cuotas'>('dashboard');
+  const [vistaActual, setVistaActual] = useState<'dashboard' | 'gasto-simple' | 'gasto-cuotas' | 'editar-gasto'>('dashboard');
+  const [gastoEditando, setGastoEditando] = useState<GastoSimple | null>(null);
   const [tabActual, setTabActual] = useState<'simples' | 'cuotas'>('simples');
   const [toast, setToast] = useState<{ message: string; type: 'success' | 'error' } | null>(null);
   const [mostrarVoz, setMostrarVoz] = useState(false);
@@ -120,9 +122,7 @@ export default function DashboardPage() {
                 <p className="text-sm text-gray-600">{session?.user?.email}</p>
               </div>
             </div>
-            <Button variant="outline" size="sm" onClick={() => signOut()}>
-              Cerrar sesión
-            </Button>
+            <MenuLateral />
           </div>
         </div>
       </header>
@@ -269,6 +269,10 @@ export default function DashboardPage() {
                   <ListaGastos
                     gastosSimples={gastosSimples}
                     cuotasMensuales={[]}
+                    onEditarGasto={gasto => {
+                      setGastoEditando(gasto);
+                      setVistaActual('editar-gasto');
+                    }}
                   />
                 </Card>
               </div>
@@ -296,6 +300,32 @@ export default function DashboardPage() {
                 </Card>
               </div>
             )}
+          </div>
+        ) : vistaActual === 'editar-gasto' && gastoEditando ? (
+          <div className="max-w-2xl mx-auto">
+            <Button
+              variant="outline"
+              onClick={() => {
+                setGastoEditando(null);
+                setVistaActual('dashboard');
+              }}
+              className="mb-4"
+            >
+              ← Volver al Inicio
+            </Button>
+            <Card title="Editar gasto común">
+              <FormularioGastoSimple
+                key={gastoEditando.id}
+                gasto={gastoEditando}
+                onSuccess={() => {
+                  setToast({ message: 'Gasto actualizado', type: 'success' });
+                  setGastoEditando(null);
+                  setTabActual('simples');
+                  setVistaActual('dashboard');
+                  cargarDatos();
+                }}
+              />
+            </Card>
           </div>
         ) : vistaActual === 'gasto-simple' ? (
           <div className="max-w-2xl mx-auto">
