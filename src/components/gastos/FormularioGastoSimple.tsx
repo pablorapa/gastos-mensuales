@@ -6,10 +6,12 @@ import { Button } from '@/components/ui/Button';
 import { Input } from '@/components/ui/Input';
 import { Select } from '@/components/ui/Select';
 import { getCurrentDate, formatNumberInput, parseNumberInput } from '@/lib/utils';
-import { Persona } from '@/types';
+import { GastoSimple, Persona } from '@/types';
 
 interface FormularioGastoSimpleProps {
   onSuccess?: () => void;
+  /** Si se pasa, el formulario edita este gasto en lugar de crear uno nuevo */
+  gasto?: GastoSimple;
 }
 
 /**
@@ -19,22 +21,24 @@ interface FormularioGastoSimpleProps {
  * 
  * @example
  * <FormularioGastoSimple onSuccess={() => refetch()} />
+ * <FormularioGastoSimple gasto={gastoAEditar} onSuccess={() => refetch()} />
  */
-export function FormularioGastoSimple({ onSuccess }: FormularioGastoSimpleProps) {
+export function FormularioGastoSimple({ onSuccess, gasto }: FormularioGastoSimpleProps) {
   const { data: session } = useSession();
-  const [concepto, setConcepto] = useState('');
-  const [monto, setMonto] = useState('');
-  const [persona, setPersona] = useState<Persona>('Manuel');
+  const esEdicion = Boolean(gasto?.id);
+  const [concepto, setConcepto] = useState(gasto?.concepto ?? '');
+  const [monto, setMonto] = useState(gasto ? formatNumberInput(gasto.monto) : '');
+  const [persona, setPersona] = useState<Persona>(gasto?.persona ?? 'Manuel');
   const [fecha, setFecha] = useState(getCurrentDate());
   const [isLoading, setIsLoading] = useState(false);
   const [error, setError] = useState('');
 
   // Detectar si el email del usuario contiene 'pablo' y establecer default
   useEffect(() => {
-    if (session?.user?.email?.toLowerCase().includes('pablo')) {
+    if (!esEdicion && session?.user?.email?.toLowerCase().includes('pablo')) {
       setPersona('Pablo');
     }
-  }, [session]);
+  }, [session, esEdicion]);
 
   const handleMontoChange = (value: string) => {
     // Extraer solo dígitos del input
@@ -58,14 +62,13 @@ export function FormularioGastoSimple({ onSuccess }: FormularioGastoSimpleProps)
 
     try {
       const response = await fetch('/api/gastos/simple', {
-        method: 'POST',
+        method: esEdicion ? 'PUT' : 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          concepto,
-          monto: parseNumberInput(monto),
-          persona,
-          fecha,
-        }),
+        body: JSON.stringify(
+          esEdicion
+            ? { id: gasto!.id, concepto, monto: parseNumberInput(monto), persona }
+            : { concepto, monto: parseNumberInput(monto), persona, fecha }
+        ),
       });
 
       const data = await response.json();
@@ -74,10 +77,12 @@ export function FormularioGastoSimple({ onSuccess }: FormularioGastoSimpleProps)
         throw new Error(data.error || 'Error al guardar gasto');
       }
 
-      // Limpiar formulario
-      setConcepto('');
-      setMonto('');
-      setFecha(getCurrentDate());
+      // Limpiar formulario (solo al crear)
+      if (!esEdicion) {
+        setConcepto('');
+        setMonto('');
+        setFecha(getCurrentDate());
+      }
       
       onSuccess?.();
     } catch (err: any) {
@@ -123,7 +128,7 @@ export function FormularioGastoSimple({ onSuccess }: FormularioGastoSimpleProps)
       )}
 
       <Button type="submit" isLoading={isLoading} className="w-full">
-        Guardar Gasto
+        {esEdicion ? 'Guardar cambios' : 'Guardar Gasto'}
       </Button>
     </form>
   );
